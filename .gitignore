@@ -1,0 +1,40 @@
+# --- LaTeX auxiliary files ---
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.run.xml
+*.toc
+*.lof
+*.lot
+*.synctex.gz
+*.nav
+*.snm
+*.vrb
+
+# --- LaTeX build directory ---
+report/build/
+
+# --- Jupyter checkpoints ---
+**/.ipynb_checkpoints/
+
+# --- Python cache ---
+__pycache__/
+*.pyc
+
+# --- Virtual environment directories ---
+.venv/
+venv/
+env/
+
+# --- Data that shouldn't go into version control ---
+*.csv
+
+# --- OS and Editor junk ---
+.DS_Store
+Thumbs.db
+.vscode/

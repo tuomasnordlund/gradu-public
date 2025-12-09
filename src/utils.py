@@ -1,9 +1,13 @@
-import os
+from config import configs
 
 import pandas as pd
 import numpy as np
 from sklearn.preprocessing import MinMaxScaler
 
+from pathlib import Path
+
+import json
+from datetime import datetime
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -65,10 +69,15 @@ def save_results(res, filename, data_type, test_type, machine_name=None):
         print(f"\"{test_type}\" not a valid test type.")
         return
     
-    results_dir = PROJECT_ROOT / "data" / "results" / data_type / test_type
+    run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+    
+    results_dir = PROJECT_ROOT / "data" / "results" / data_type / test_type / f"run_{run_id}"
+    # Save full config
+    with open(results_dir / "config.json", "w") as f:
+        json.dump(configs, f, indent=4)
 
-    if machine_name:
-        results_dir = results_dir / machine_name
+    #if machine_name:
+    #    results_dir = results_dir / machine_name
     results_dir.mkdir(parents=True, exist_ok=True)
     
     # Make path for result file

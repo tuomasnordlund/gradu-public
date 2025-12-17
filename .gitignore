@@ -31,6 +31,9 @@ __pycache__/
 venv/
 env/
 
+# --- Python packaging ---
+*.egg-info/
+
 # --- Data that shouldn't go into version control ---
 *.csv
 

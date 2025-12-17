@@ -1,3 +1,10 @@
+from sklearn.ensemble import IsolationForest
+from sklearn.neighbors import LocalOutlierFactor, KNeighborsClassifier
+from sklearn.cluster import KMeans, DBSCAN
+from sklearn.svm import OneClassSVM, SVC
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier, AdaBoostClassifier
+
 GROUPS = {
     'group_1': ['laitedata_199', 
                 'laitedata_340', 
@@ -30,13 +37,26 @@ ALT_NAMES_BY_MACHINE = {
     'laitedata_302': '3C'
 }
 
+MACHINES = list(ALT_NAMES_BY_MACHINE.keys())
+
 GROUP_NAMES_FIN = {
     'group_1': 'ryhmä 1',
     'group_2': 'ryhmä 2',
     'group_3': 'ryhmä 3'
 }
 
-TEST_MACHINES = [
-    'laitedata_199',
-    'laitedata_605'
-]
+TEST_MACHINES = ['1A', '2C']
+
+MODELS = {
+    'IsoForest': IsolationForest(n_estimators=50),
+    'LOF': LocalOutlierFactor(),
+    'KMeans': KMeans(),
+    'DBSCAN': DBSCAN(),
+    'OneClassSVM': OneClassSVM(),
+    'RandomForest': RandomForestClassifier(),
+    'AdaBoost': AdaBoostClassifier(),
+    'KNeighbors': KNeighborsClassifier(),
+    'LogisticRegression': LogisticRegression(),
+    'SVM': SVC()
+    # AE, VAE, VAE-LSTM
+}

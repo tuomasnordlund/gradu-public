@@ -1,64 +1,21 @@
 import numpy as np
 
-from sklearn.ensemble import IsolationForest
-from sklearn.neighbors import LocalOutlierFactor, KNeighborsClassifier
-from sklearn.cluster import KMeans, DBSCAN
-from sklearn.svm import OneClassSVM, SVC
-from sklearn.ensemble import RandomForestClassifier, AdaBoostClassifier
-
 configs = {
     'models_config': {
         'models': {
             'unsupervised': {
-                'point': {
-                    'IsoForest': IsolationForest(n_estimators=50),
-                    'LOF': LocalOutlierFactor(),
-                },
-                'sub': {
-                    'IsoForest': IsolationForest(n_estimators=50),
-                    'LOF': LocalOutlierFactor(),
-                    'OneClassSVM': OneClassSVM()
-                },
-                'combined': {
-                    'IsoForest': IsolationForest(n_estimators=50),
-                    'LOF': LocalOutlierFactor(),
-                    'OneClassSVM': OneClassSVM()
-                }
+                'point': ['IsoForest', 'LOF', 'KMeans','DBSCAN'], # AE, VAE, VAE-LSTM
+                'sub': ['IsoForest', 'LOF', 'KMeans', 'DBSCAN', 'OneClassSVM']
             },
 
             'normal': {
-                'point': {
-                    'LOF': LocalOutlierFactor(novelty=True),
-                },
-                'sub': {
-                    'LOF': LocalOutlierFactor(novelty=True),
-                    'OneClassSVM': OneClassSVM()
-                },
-                'combined': {
-                    'LOF': LocalOutlierFactor(novelty=True),
-                    'OneClassSVM': OneClassSVM()
-                }
+                'point': ['LOF'], # AE, VAE
+                'sub': ['LOF', 'OneClassSVM']
             },
 
             'semisupervised': {
-                'point': {
-                    'RandomForest': RandomForestClassifier(),
-                    'AdaBoost': AdaBoostClassifier(),
-                    'KNeighbors': KNeighborsClassifier(),
-                },
-                'sub': {
-                    'RandomForest': RandomForestClassifier(),
-                    'AdaBoost': AdaBoostClassifier(),
-                    'KNeighbors': KNeighborsClassifier(),
-                    'SVM': SVC()
-                },
-                'combined': {
-                    'RandomForest': RandomForestClassifier(),
-                    'AdaBoost': AdaBoostClassifier(),
-                    'KNeighbors': KNeighborsClassifier(),
-                    'SVM': SVC()
-                }
-                
+                'point': ['RandomForest', 'AdaBoost', 'KNeighbors', 'LogisticRegression'],
+                'sub': ['RandomForest', 'AdaBoost', 'KNeighbors', 'LogisticRegression', 'SVM']
             }
         },
 
@@ -66,18 +23,19 @@ configs = {
             'RandomForest': {'n_estimators': [20, 50, 100, 150]},
             'AdaBoost': {'n_estimators': [20, 50, 100, 150], 'learning_rate': [1.0, 5.0, 10.0]},
             'KNeighbors': {'n_neighbors': [5, 10, 15]},
-            'SVM': {'C': np.logspace(-8, 3, 5), 'gamma': ['scale', 'auto']}
+            'LogisticRegression': {'C': list(np.logspace(-8, 3, 5)), 'l1_ratio': [0, 0.5, 1], 'solver': ['saga'], 'penalty': ['elasticnet']},
+            'SVM': {'C': list(np.logspace(-8, 3, 5)), 'gamma': ['scale', 'auto']}
         },
 
         'tune_hyperparams': {
-            'point': 3, 'sub': True, 'combined': True,
+            'point': 3, 'sub': 5,
             'scoring': 'roc_auc'
         }
     },
 
     'feature_config': {
         # General configurations
-        'data_type': 'combined', # 'point', 'sub' or 'combined
+        'data_type': 'sub',      # 'point' or 'sub'
         'pca_type': 'linear',    # 'linear', 'kernel' or None
         'pca_n_components': 3,   
         'window_size': 30,       # Window length in days; can be overwritten
@@ -96,6 +54,7 @@ configs = {
         'total_avg': True,
         'total_std': 60,         # Rolling total std; int overrides default window
         'time_features': ['dayofyear', 'month'] # Must be found in index
+        # TODO: add shifted values?
     },
 
     'data_load_config': {

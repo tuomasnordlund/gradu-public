@@ -1,9 +1,14 @@
 from sklearn.ensemble import IsolationForest
 from sklearn.neighbors import LocalOutlierFactor, KNeighborsClassifier
-from sklearn.cluster import KMeans, DBSCAN
+from sklearn.cluster import HDBSCAN
+from utils import KMeansAD, PCAAnomalyDetector, GMMAnomalyDetector
 from sklearn.svm import OneClassSVM, SVC
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier, AdaBoostClassifier
+from sklearn.neural_network import MLPClassifier
+
+
+from xgboost import XGBClassifier
 
 GROUPS = {
     'group_1': ['laitedata_199', 
@@ -37,6 +42,11 @@ ALT_NAMES_BY_MACHINE = {
     'laitedata_302': '3C'
 }
 
+for i in range(10):
+    ALT_NAMES_BY_MACHINE[f'sensor{i}'] = f'S{i}'
+
+MACHINE_BY_ALT_NAME = {v:k for k, v in ALT_NAMES_BY_MACHINE.items()}
+
 MACHINES = list(ALT_NAMES_BY_MACHINE.keys())
 
 GROUP_NAMES_FIN = {
@@ -48,15 +58,20 @@ GROUP_NAMES_FIN = {
 TEST_MACHINES = ['1A', '2C']
 
 MODELS = {
-    'IsoForest': IsolationForest(n_estimators=50),
+    'IsoForest': IsolationForest(n_estimators=50, random_state=42),
     'LOF': LocalOutlierFactor(),
-    'KMeans': KMeans(),
-    'DBSCAN': DBSCAN(),
-    'OneClassSVM': OneClassSVM(),
-    'RandomForest': RandomForestClassifier(),
-    'AdaBoost': AdaBoostClassifier(),
+    'PCA': PCAAnomalyDetector(percentile=98, random_state=42),
+    'KMeans': KMeansAD(percentile=98, random_state=42),
+    'DBSCAN': HDBSCAN(min_cluster_size=20, algorithm='ball_tree'),
+    'GaussianMixture': GMMAnomalyDetector(percentile=98, random_state=42),
+    'OneClassSVM': OneClassSVM(nu=0.02),
+
+    'RandomForest': RandomForestClassifier(random_state=42),
+    'AdaBoost': AdaBoostClassifier(random_state=42),
     'KNeighbors': KNeighborsClassifier(),
-    'LogisticRegression': LogisticRegression(),
-    'SVM': SVC()
+    'LogisticRegression': LogisticRegression(max_iter=1000, random_state=42),
+    'MLP': MLPClassifier(random_state=42, max_iter=500),
+    'XGBoost': XGBClassifier(n_estimators=50, learning_rate=0.1, seed=42),
+    'SVM': SVC(probability=True, random_state=42),
     # AE, VAE, VAE-LSTM
 }

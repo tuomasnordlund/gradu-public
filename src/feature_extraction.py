@@ -5,8 +5,6 @@ from utils import scale_data, load_data
 from config import configs
 from globals import ALT_NAMES_BY_MACHINE, TEST_MACHINES
 
-from sklearn.decomposition import PCA, KernelPCA
-
 feature_config = configs['feature_config']
 
 def check_configs(feat_config):
@@ -20,9 +18,9 @@ def check_configs(feat_config):
             print('PCA type must be either \"linear\" or \"kernel\".')
             return False
         
-    if (feat_config['pca_type'] is None) & (feat_config['pca_n_components'] < 2):
-        print('Trying to perform PCA with < 2 components.')
-        return False
+    #if (feat_config['pca_type'] is not None) & (feat_config['pca_n_components'] < 2):
+    #    print('Trying to perform PCA with < 2 components.')
+    #    return False
     
     if feat_config['data_type'] == 'sub':
         if (feat_config['multi_index'] == False) & (feat_config['pca_type'] is None):
@@ -75,13 +73,20 @@ def handle_series_nans(data_orig: pd.Series, data_type, multi_index,
 
 def rolling_distance(a, b, window_size):
     s = (pd.Series(a) - pd.Series(b))**2
-    distances = s.rolling(window=window_size, min_periods=90).apply(
+    distances = s.rolling(window=window_size, min_periods=7*90).apply(
         lambda x: np.sqrt(x.sum()))
     
     return distances
 
 
 def get_feature_df(data_orig: pd.Series, total_mean):
+    """
+    Creates features to dataset according to `config.py`.
+    NaNs in rolling window features are filled with backward 
+    propagation strategy. In differenced series the expectation 
+    is that the difference varies around zero, so NaNs are 
+    filled with zeros.
+    """
     series = data_orig.copy()
 
     def get_window_size(val, default):
@@ -94,23 +99,34 @@ def get_feature_df(data_orig: pd.Series, total_mean):
     # ====== Feature engineering ======
     window_size = feature_config['window_size']
 
-    # Rolling mean, standard deviation and maxima and difference series
-    for feat in ['mean', 'std', 'max']:
+    # Rolling mean and standard deviation and difference series
+    for feat in ['mean', 'std']:
         if feature_config[feat]:
             window = get_window_size(feature_config[feat], window_size)
-            func = getattr(series.rolling(window, min_periods=90), feat)
+            func = getattr(series.rolling(window, min_periods=7*90), feat)
             moving_val = func()
-            feat_dict[feat] = moving_val
+            feat_dict[feat] = moving_val.bfill()
 
             if feature_config[f'{feat}_diff']:
-                diff = moving_val.diff(feature_config[f'{feat}_diff']*90).abs()
-                feat_dict[f'{feat}_diff'] = diff
+                diff = moving_val.diff(feature_config[f'{feat}_diff']*90)
+                feat_dict[f'{feat}_diff'] = diff.fillna(0)
+    
+    # Rolling mean of daily maxima and difference series
+    if feature_config['max']:
+        window = get_window_size(feature_config['max'], window_size)
+        moving_val = series.rolling('1D').max()
+        moving_val = moving_val.rolling(window, min_periods=7*90).mean()
+        feat_dict['max'] = moving_val.bfill()
+        
+        if feature_config['max_diff']:
+            diff = moving_val.diff(feature_config['max_diff']*90)
+            feat_dict['max_diff'] = diff.fillna(0)
     
     # Rolling distance and difference series
     if feature_config['dist']:
         window = get_window_size(feature_config['dist'], window_size)
         moving_dist = rolling_distance(series, total_mean, window)
-        feat_dict['dist'] = moving_dist
+        feat_dict['dist'] = moving_dist.bfill()
 
         if feature_config['dist_diff']:
             if isinstance(feature_config['dist_diff'], int):
@@ -119,15 +135,15 @@ def get_feature_df(data_orig: pd.Series, total_mean):
                 lags = feature_config['dist_diff']
             
             for lag in lags:
-                feat_dict[f'dist_diff_{lag}d'] = moving_dist.diff(lag*90).abs()
+                feat_dict[f'dist_diff_{lag}d'] = moving_dist.diff(lag*90).fillna(0)
     
     # Sensor group mean and rolling standard deviation
     if feature_config['total_avg']:
         feat_dict['total_avg'] = total_mean
     if feature_config['total_std']:
         window = get_window_size(feature_config['total_std'], window_size)
-        moving_total_std = total_mean.rolling(window, min_periods=90).std()
-        feat_dict['total_std'] = moving_total_std
+        moving_total_std = total_mean.rolling(window, min_periods=7*90).std()
+        feat_dict['total_std'] = moving_total_std.bfill()
     
     # Time features
     for feature in feature_config['time_features']:
@@ -137,10 +153,52 @@ def get_feature_df(data_orig: pd.Series, total_mean):
 
     df_features = pd.DataFrame(feat_dict, index=series.index)
 
-    # Fill NaNs
-    df_features.fillna(0, inplace=True)
-
     return df_features
+
+
+def remove_leap_days(df):
+    mask = ((df.index.month == 2) & (df.index.day == 29))
+
+    if np.any(mask):
+        leap_day_index = df[mask].index
+        df = df[~mask]
+
+        if leap_day_index.strftime('%Y-%m-%d')[0] in df.index:
+            df = df.drop(index=leap_day_index)
+
+    return df
+
+
+def resample_data(data_orig):
+    """
+    Resamples data to daily points. 
+    
+    For measurement columns and inter-sensor average the resampling is done with mean. Rest of the columns are rolling features or time features with little to no intra-day variation so we can resample them by taking the last daily value. This avoids taking a mean of means (although visual inspection tells us this makes little difference); also because of `sensor_id` column might exists.
+    """
+    if len(data_orig) == 0:
+        return data_orig
+    
+    data = data_orig.copy()
+
+    if hasattr(data, 'to_frame'):
+        # Resample measurement series into daily means
+        data_resampled = data.resample('1D').mean()
+
+    else:
+        # Resample inter-sensor average to daily means
+        if 'total_avg' in data.columns:
+            mean_resampled = data['total_avg'].resample('1D').mean()
+            # Resample rest by taking the last value
+            last_resampled = data.drop(columns='total_avg').resample('1D').last()
+            # Combine
+            data_resampled = pd.concat([mean_resampled, last_resampled], axis=1)
+        else:
+            data_resampled = data.resample('1D').last()
+
+    # Apply after risky operations
+    data_resampled = remove_leap_days(data_resampled)
+        
+    return data_resampled
 
 
 def make_subsequences(series_orig):
@@ -158,32 +216,23 @@ def make_subsequences(series_orig):
     dates = series.index.normalize().unique()
 
     # Reshape data, assuming that first value begins a new day
-    data_reshaped = pd.DataFrame(vals.reshape((-1,90)), index=dates)
+    data_reshaped = pd.DataFrame(vals.reshape((-1,90)), index=dates, columns=[f't{i}' for i in range(90)])
+     
+    # Drop leap day if it once again appears in the data
+    data_reshaped = remove_leap_days(data_reshaped)
+    
     return data_reshaped, series.index
 
 
-def preprocess_subsequences(df_sensor_orig, orig_indices, df_feats_orig, pca):
+def preprocess_subsequences(df_sensor_orig, orig_indices, df_feats_orig):
     df_sensor, df_feats = df_sensor_orig.copy(), df_feats_orig.loc[orig_indices].copy()
 
     # Find and drop days with NaNs (previous NaN handling can fail)
     nan_indices = df_sensor.loc[df_sensor.isnull().any(axis=1)].index
     df_sensor = df_sensor.dropna()
 
-    # Scale measurements
-    df_sensor, _ = scale_data(df_sensor)
-
-    if pca is not None:
-        # Reduce dimensions with `pca`
-        df_sensor_reduced = pca.fit_transform(df_sensor)
-        df_sensor = pd.DataFrame(
-            df_sensor_reduced, 
-            index = df_sensor.index,
-            columns=[f'pca{i+1}' for i in range(df_sensor_reduced.shape[1])]
-        )
-
-    # Get last row of each day in features DataFrame
-    df_feats = df_feats.groupby(df_feats.index.normalize()).tail(1)
-    df_feats.index = df_feats.index.normalize()
+    # Resample to daily data
+    df_feats = resample_data(df_feats)
 
     # Drop the same days as from the measurements DataFrame
     df_feats = df_feats.drop(index=nan_indices)
@@ -213,8 +262,7 @@ def get_verbose():
     print('MultiIndexing: {mtype}'.format(mtype='yes' if multi_index else 'no'))
 
     if pca_type is not None:
-        print("{type} PCA will be applied {when} concatenation."
-              .format(type=pca_type, when='before' if data_type=='sub' else 'after'))
+        print("{type} PCA will be applied.".format(type=pca_type))
     else:
         print('PCA will not be applied.')
     
@@ -261,7 +309,7 @@ def get_verbose():
                 
 
 
-def preprocess(raw_data, verbose=False):
+def preprocess(raw_data, use_scaled_features, verbose=False):
     # Sanity check for configurations
     if not check_configs(feature_config):
         return
@@ -276,15 +324,19 @@ def preprocess(raw_data, verbose=False):
     multi_index = feature_config['multi_index']
     concat_axis=1
 
-    if feature_config['pca_type'] == 'linear':
-        pca = PCA(n_components=feature_config['pca_n_components'])
-    elif feature_config['pca_type'] == 'kernel':
-        pca = KernelPCA(n_components=feature_config['pca_n_components'])
-    else:
-        pca = None
+    # Scale data for deriving features in scaled space
+    if use_scaled_features:
+        data, _ = scale_data(data)
 
-    # Calculate mean for whole group for each timestamp
+    # Calculate means for whole group for each timestamp
     total_mean = data.mean(axis=1)
+
+    # Initialize cutoff for response variable
+    if '3A' in [ALT_NAMES_BY_MACHINE[col.split('_', 1)[1]] for col in data.columns]: # Faulty sensor in true data
+        cutoff = pd.Timestamp("2024-05-01")
+    elif 'S0' in [ALT_NAMES_BY_MACHINE[col.split('_', 1)[1]] for col in data.columns]: # Faulty sensor in synthetic data
+        # Sensor starts displaying signs of change after half the time has passed
+        cutoff = data.index[int(len(data.index)/2)]
 
     sensors = []
     y_true = []
@@ -295,6 +347,10 @@ def preprocess(raw_data, verbose=False):
         sensor_name = series.name.split('_', 1)[1]
         alt_name = ALT_NAMES_BY_MACHINE[sensor_name]
         print('Preprocessing sensor: {} ({})...'.format(sensor_name, alt_name))
+
+        # Drop sensor with large gap
+        if alt_name == '1C':
+            continue
 
         series = series.rename('value')
 
@@ -310,80 +366,88 @@ def preprocess(raw_data, verbose=False):
         # ======= Sensor dataset formation =======
         if data_type == 'sub':
             series, indices = make_subsequences(series)
-            series, df_features = preprocess_subsequences(series, indices, df_features, pca)
-
+            series, df_features = preprocess_subsequences(series, indices, df_features)
+        
         else:
-            series, _ = scale_data(series)
+            series = resample_data(series)
+            df_features = resample_data(df_features)
         
-        df_features, _ = scale_data(df_features)
-        df_full = pd.concat([series, df_features], axis=1)
+        if len(df_features) == 0:
+            df_full = series.copy()
+        else:
+            df_full = pd.concat([series, df_features], axis=1)
 
-        
         # ======= Set appropriate index/column labels =======
         if feature_config['multi_index']:
+            # Add sensor name as column
+            df_full['sensor_id'] = alt_name
+
             # Make response variable
-            if alt_name == '3A':
-                cutoff = pd.Timestamp("2024-05-01")
-                y_true_sensor = (df_full.index >= cutoff).astype(int)
-            elif np.isin(sensor_name, TEST_MACHINES):
-                y_true_sensor = np.full(df_full.shape[0], np.nan)
+            if (alt_name == '3A') or (alt_name == 'S0'): 
+                y_true_sensor = (df_full.index >= cutoff).astype(int) 
             else:
                 y_true_sensor = np.zeros(df_full.shape[0])
+
             y_true += list(y_true_sensor)
 
             # Set sensor as another index level
             tuples = list(zip(df_full.index, [alt_name]*len(series.index)))
+            
             idx = pd.MultiIndex.from_tuples(tuples, names=["time", "sensor"])
             df_full.index = idx
-
+            
             concat_axis = 0
         
         else:
             cols_no_rename = ['total_avg', 'total_std'] + feature_config['time_features']
             df_full = df_full.rename(
-                columns={col: f'{col}_{sensor_name}' for col in df_full.columns if col not in cols_no_rename}
+                columns={col: f'{col}_{alt_name}' for col in df_full.columns if col not in cols_no_rename}
             )
         
         sensors.append(df_full)
     
     df = pd.concat(sensors, axis=concat_axis)
+
+    # Only one column for time features, total average, etc.
     if any(df.columns.duplicated()):
         df = df.loc[:,~df.columns.duplicated(keep='last')].copy()
 
     if not feature_config['multi_index']:
         valid = df.dropna(how='any')
+
+        #base = df.index.get_loc(valid.index[0])
+        #mask = pd.Index(base).union(pd.Index(base - 1)).union(pd.Index(base + 1))
+        #print(df.iloc[mask])
+
         first_valid = valid.index[0]
         last_valid = valid.index[-1]
 
         df = df.loc[first_valid:last_valid].copy()
         
-        cutoff = pd.Timestamp("2024-05-01")
         y_true = (df.index >= cutoff).astype(int)
 
         print('Only valid indices between {} and {} selected.'.format(df.index[0], df.index[-1]))
 
         # TODO: Järjestetäänkö sarakkeet?
-
-    if (pca is not None) and (feature_config['data_type']=='point'):
-        index = df.index
-        df = pca.fit_transform(df)
-        df = pd.DataFrame(
-            df, index = index,
-            columns=[f'pca{i+1}' for i in range(df.shape[1])]
-        )
     
     # Add response variable
     df['y'] = y_true
-    
+
     return df
 
 
 if __name__=="__main__":
-    data = load_data('data_total.csv')
-    df = preprocess(data, verbose=True)
-    print('Final shape: ', df.shape)
-    print("# of nans: ", sum(df.drop(columns='y').isna().sum()))
-    print('Columns: ', df.columns)
+    data = preprocess(load_data('data_simul20.csv'), True)
+    #print(data.head())
+    #print(data.tail())
+
+    #data = load_data('data_total.csv')
+    #df = preprocess(data, verbose=True)
+    #print('Final shape: ', df.shape)
+    #print("# of nans: ", sum(df.drop(columns='y').isna().sum()))
+    #print('Columns: ', df.columns)
+    #print('Imports successful')
+    
 
     
 

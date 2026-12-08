@@ -1,50 +1,78 @@
 import numpy as np
 
 configs = {
+    'general_config': {
+        'dataset_name': None, # None runs all datasets
+        'test_type': 'supervised',
+        'train_size': 0.9, # size of training set
+        'faulty': None, # None uses S0 for simulated, 3A for true data
+        'run_individual_sensors': False,
+        'use_scaled_features': False
+    },
+
     'models_config': {
         'models': {
-            'unsupervised': {
-                'point': ['IsoForest', 'LOF', 'KMeans','DBSCAN'], # AE, VAE, VAE-LSTM
-                'sub': ['IsoForest', 'LOF', 'KMeans', 'DBSCAN', 'OneClassSVM']
-            },
+            'unsupervised': ['IsoForest', 'LOF', 'PCA', 'KMeans','DBSCAN', 'GaussianMixture', 'OneClassSVM'], # AE, VAE, VAE-LSTM
+            'supervised': ['RandomForest', 'AdaBoost', 'KNeighbors', 'LogisticRegression', 'MLP', 'XGBoost', 'SVM'],
 
-            'normal': {
-                'point': ['LOF'], # AE, VAE
-                'sub': ['LOF', 'OneClassSVM']
-            },
-
-            'semisupervised': {
-                'point': ['RandomForest', 'AdaBoost', 'KNeighbors', 'LogisticRegression'],
-                'sub': ['RandomForest', 'AdaBoost', 'KNeighbors', 'LogisticRegression', 'SVM']
-            }
+            #'normal': {
+            #    'point': ['LOF'], # AE, VAE
+            #    'sub': ['LOF', 'OneClassSVM']
+            #},
+            
         },
 
         'params': {
-            'RandomForest': {'n_estimators': [20, 50, 100, 150]},
-            'AdaBoost': {'n_estimators': [20, 50, 100, 150], 'learning_rate': [1.0, 5.0, 10.0]},
-            'KNeighbors': {'n_neighbors': [5, 10, 15]},
-            'LogisticRegression': {'C': list(np.logspace(-8, 3, 5)), 'l1_ratio': [0, 0.5, 1], 'solver': ['saga'], 'penalty': ['elasticnet']},
-            'SVM': {'C': list(np.logspace(-8, 3, 5)), 'gamma': ['scale', 'auto']}
+            'RandomForest': {'model__n_estimators': [20, 50, 100, 150]},
+
+            'AdaBoost': {'model__n_estimators': [20, 50, 100, 150], 
+                         'model__learning_rate': [1.0, 5.0, 10.0]},
+
+            'KNeighbors': {'model__n_neighbors': [5, 10, 15]},
+
+            'LogisticRegression': {'model__C': list(np.logspace(-8, 3, 5)), 
+                                   'model__l1_ratio': [0, 0.5, 1], 
+                                   'model__solver': ['saga'], 
+                                   'model__penalty': ['elasticnet']},
+
+            'SVM': {'model__C': list(np.logspace(-8, 3, 5)), 
+                    'model__gamma': ['scale', 'auto']},
+
+            'MLP': {'model__alpha': [0.1, 0.5, 1, 4]},
+
+            'XGBoost': {'model__learning_rate': [0.1, 0.4, 0.8]}
         },
 
         'tune_hyperparams': {
-            'point': 3, 'sub': 5,
-            'scoring': 'roc_auc'
+            'point': 3, 'sub': 3,
+            'scoring': 'roc_auc' #'accuracy'
         }
     },
 
+    # data_type      : 'point' or 'sub'
+    # pca_type       : 'linear', 'kernel' or None
+    # window_size    : Window length in days; can be overwritten
+    # multi_index    : if True, stacks sensors row-wise
+    # max_gap        : Maximum gap of missing values tolerated (in days)
+    # _diff features : False, int or list for lag(s)
+    # time_features  : Must be found in index
+    #
+    # All features are rolling features except `total_avg`, which is 
+    # the exact mean of all sensors at each timestep
+    #
+    # TODO: add shifted values?
     'feature_config': {
         # General configurations
-        'data_type': 'sub',      # 'point' or 'sub'
-        'pca_type': 'linear',    # 'linear', 'kernel' or None
-        'pca_n_components': 3,   
-        'window_size': 30,       # Window length in days; can be overwritten
-        'multi_index': True,     # If true, sensors are stacked
-        'max_gap': 1,            # Maximum gap of missing values to tolerate in days
+        'data_type': 'sub',
+        'pca_type': 'linear',
+        'pca_n_components': 0.9,
+        'window_size': 30,
+        'multi_index': True,
+        'max_gap': 1,
 
         # Features
-        'mean': True,             # Rolling average
-        'mean_diff': 365,         # False, int or list for lag(s)
+        'mean': True,
+        'mean_diff': 365,
         'std': True,
         'std_diff': False,
         'max': True,
@@ -52,9 +80,8 @@ configs = {
         'dist': True,
         'dist_diff': [30, 365],
         'total_avg': True,
-        'total_std': 60,         # Rolling total std; int overrides default window
-        'time_features': ['dayofyear', 'month'] # Must be found in index
-        # TODO: add shifted values?
+        'total_std': 60,
+        'time_features': ['dayofyear', 'month']
     },
 
     'data_load_config': {
